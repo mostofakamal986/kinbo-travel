@@ -191,10 +191,15 @@ function mapSupabaseUser(sbUser: SupabaseUser): AuthUser {
   };
 }
 
+export const TEST_MODE_GATEWAY_MESSAGE =
+  'Test Mode: Real payment gateway (Stripe / SSLCommerz) is coming soon.';
+
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
+  isLoading: boolean;
   isDemoMode: boolean;
+  paymentMode: 'test' | 'live';
   transactions: CoinTransaction[];
   signUp: (input: SignUpInput) => Promise<AuthActionResult>;
   signIn: (input: SignInInput) => Promise<AuthActionResult>;
@@ -219,6 +224,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [paymentMode, setPaymentMode] = useState<'test' | 'live'>('test');
   const [allTransactions, setAllTransactions] = useState<CoinTransaction[]>(() =>
     readTransactions()
   );
@@ -246,7 +252,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const syncProfile = async (sbUser: SupabaseUser) => {
       const base = mapSupabaseUser(sbUser);
       try {
-        const [{ data: profile }, { data: paymentRows }] = await Promise.all([
+        const [
+          { data: profile },
+          { data: paymentRows },
+          { data: settingsRow },
+        ] = await Promise.all([
           sb
             .from('profiles')
             .select('role, is_banned, coin_balance, preferred_currency, country, full_name, username')
@@ -257,9 +267,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .select('id, user_id, coins_added, amount_usd, currency, amount_display, description, mode, status, created_at')
             .eq('user_id', sbUser.id)
             .order('created_at', { ascending: false }),
+          sb
+            .from('platform_settings')
+            .select('payment_mode')
+            .eq('id', 1)
+            .maybeSingle(),
         ]);
 
         if (!active) return;
+
+        if (settingsRow?.payment_mode === 'live' || settingsRow?.payment_mode === 'test') {
+          setPaymentMode(settingsRow.payment_mode);
+        }
 
         if (Array.isArray(paymentRows) && paymentRows.length > 0) {
           const remoteTx: CoinTransaction[] = paymentRows.map((row) => ({
@@ -319,15 +338,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const cached = readCoinCache(sbUser.id);
         setUser(cached ? { ...base, coins: cached.coins } : base);
       }
-      setLoading(false);
+      if (active) {
+        setLoading(false);
+      }
     };
 
+    // Hydrate persisted session from localStorage first so reloads never log out or flash
+    let sessionRestored = false;
+
+    const { data: listener } = sb.auth.onAuthStateChange(
+      (event, session) => {
+        if (!active) return;
+        if (event === 'SIGNED_OUT') {
+          setUser(null);
+          setLoading(false);
+          return;
+        }
+        if (session?.user) {
+          void syncProfile(session.user);
+        } else if (sessionRestored) {
+          setUser(null);
+          setLoading(false);
+        }
+      }
+    );
+
     sb.auth
-      .getUser()
+      .getSession()
       .then(({ data }) => {
         if (!active) return;
-        if (data.user) {
-          void syncProfile(data.user);
+        sessionRestored = true;
+        if (data.session?.user) {
+          void syncProfile(data.session.user);
         } else {
           setUser(null);
           setLoading(false);
@@ -335,20 +377,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         if (!active) return;
-        setUser(null);
+        sessionRestored = true;
         setLoading(false);
       });
-
-    const { data: listener } = sb.auth.onAuthStateChange(
-      (_event, session) => {
-        if (!active) return;
-        if (session?.user) {
-          void syncProfile(session.user);
-        } else {
-          setUser(null);
-        }
-      }
-    );
 
     return () => {
       active = false;
@@ -684,6 +715,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
       }
 
+      // Strictly lock real Supabase coin credits while in Test Payment Mode
+      if (isSupabaseConfigured && supabase) {
+        return {
+          ok: false,
+          error: TEST_MODE_GATEWAY_MESSAGE,
+        };
+      }
+
       const transaction: CoinTransaction = {
         id: generatePaymentId(),
         userId: user.id,
@@ -701,73 +740,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       saveTransactions(nextTxList);
       setAllTransactions(nextTxList);
 
-      const previousCoins = user.coins;
-      const nextCoins = user.coins + input.coins;
       const updated: AuthUser = {
         ...user,
-        coins: nextCoins,
+        coins: user.coins + input.coins,
       };
-      if (!isSupabaseConfigured || !supabase) {
-        upsertDemoProfile(updated);
-      } else {
-        writeCoinCache(user.id, nextCoins, true);
-        const discountPercent =
-          input.coins >= 2000
-            ? 35
-            : input.coins >= 1000
-            ? 28
-            : input.coins >= 500
-            ? 20
-            : input.coins >= 200
-            ? 10
-            : 0;
-        const sb = supabase;
-        void sb
-          .rpc('credit_test_coins', {
-            p_amount: input.coins,
-            p_payment_id: transaction.id,
-            p_amount_usd: input.amountUSD,
-            p_currency: input.currency,
-            p_amount_display: input.amountFormatted,
-            p_discount_percent: discountPercent,
-            p_description: input.description,
-          })
-          .then(async ({ data, error }) => {
-            if (error) {
-              if (isMissingRpcError(error)) {
-                // Still attempt recording the test payment row under payments_insert_own_test RLS
-                await sb.from('payments').insert({
-                  id: transaction.id,
-                  user_id: user.id,
-                  coins_added: input.coins,
-                  amount_usd: input.amountUSD,
-                  currency: input.currency,
-                  amount_display: input.amountFormatted,
-                  discount_percent: discountPercent,
-                  description: input.description,
-                  mode: 'test',
-                  status: 'completed',
-                  gateway: 'test',
-                });
-                return;
-              }
-              writeCoinCache(user.id, previousCoins, false);
-              setUser((curr) =>
-                curr && curr.id === user.id
-                  ? { ...curr, coins: previousCoins }
-                  : curr
-              );
-              emitGlobalToast(error.message || 'Could not credit test coins.');
-              return;
-            }
-            if (typeof data === 'number' && Number.isFinite(data)) {
-              writeCoinCache(user.id, data, false);
-              setUser((curr) =>
-                curr && curr.id === user.id ? { ...curr, coins: data } : curr
-              );
-            }
-          });
-      }
+      upsertDemoProfile(updated);
       setUser(updated);
 
       return {
@@ -856,7 +833,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         loading,
+        isLoading: loading,
         isDemoMode: !isSupabaseConfigured,
+        paymentMode,
         transactions: userTransactions,
         signUp,
         signIn,
