@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ArrowRight, Check, Coins, ShieldAlert } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { TEST_MODE_GATEWAY_MESSAGE, useAuth } from '../context/AuthContext';
 import { ExchangeRateMap, formatMoneyWithRates } from '../lib/currencyRates';
 import { CurrencyCode } from '../types/travel';
 import { CurrencyDropdown } from './CurrencyDropdown';
+import { InfoModal, InfoModalContent } from './InfoModal';
 
 interface PresetPack {
   id: string;
@@ -73,6 +74,7 @@ interface CoinStorePageProps {
   currency: CurrencyCode;
   rates: ExchangeRateMap;
   ratesSource: 'live' | 'fallback';
+  paymentMode?: 'test' | 'live';
   onCurrencyChange: (code: CurrencyCode) => void;
   onRequireAuth: () => void;
   onRequireVerify: () => void;
@@ -83,14 +85,19 @@ export function CoinStorePage({
   currency,
   rates,
   ratesSource,
+  paymentMode: paymentModeProp,
   onCurrencyChange,
   onRequireAuth,
   onRequireVerify,
   onNotify,
 }: CoinStorePageProps) {
-  const { user, purchaseCoins } = useAuth();
+  const { user, isDemoMode, paymentMode: authPaymentMode, purchaseCoins } = useAuth();
   const [customCoins, setCustomCoins] = useState(750);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [gatewayModal, setGatewayModal] = useState<InfoModalContent | null>(null);
+
+  const effectivePaymentMode = paymentModeProp ?? authPaymentMode;
+  const isLiveTestLocked = !isDemoMode && effectivePaymentMode === 'test';
 
   const customDiscountPct = getProgressiveDiscount(customCoins);
   const customBaseUSD = customCoins * BASE_PRICE_PER_COIN_USD;
@@ -120,6 +127,18 @@ export function CoinStorePage({
       return;
     }
 
+    // Never credit real Supabase balances while running in Test Payment Mode
+    if (isLiveTestLocked) {
+      setGatewayModal({
+        eyebrow: 'Test Payment Mode',
+        title: 'Payment Gateway Coming Soon',
+        description: TEST_MODE_GATEWAY_MESSAGE,
+        note: 'No real money was charged and no coins were added to your account balance.',
+      });
+      onNotify(TEST_MODE_GATEWAY_MESSAGE);
+      return;
+    }
+
     const amountFormatted = formatMoneyWithRates(priceUSD, currency, rates);
     const res = purchaseCoins({
       coins,
@@ -130,7 +149,11 @@ export function CoinStorePage({
     });
 
     if (!res.ok) {
-      setErrorMsg(res.error || 'Could not complete test purchase.');
+      const msg = res.error || 'Could not complete test purchase.';
+      setErrorMsg(msg);
+      if (msg === TEST_MODE_GATEWAY_MESSAGE) {
+        onNotify(msg);
+      }
       return;
     }
     onNotify(
@@ -415,12 +438,14 @@ export function CoinStorePage({
               }
               className="mt-2 w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#BDD634] hover:bg-[#afc828] active:scale-[0.98] text-[#0C1911] font-semibold text-sm sm:text-[15px] py-3.5 px-6 shadow-[0_12px_26px_-12px_rgba(12,25,17,0.22)] transition-all cursor-pointer"
             >
-              <span>Complete Test Purchase</span>
+              <span>{isLiveTestLocked ? 'Buy Now' : 'Complete Test Purchase'}</span>
               <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
             </button>
           </div>
         </div>
       </div>
+
+      <InfoModal content={gatewayModal} onClose={() => setGatewayModal(null)} />
     </section>
   );
 }
