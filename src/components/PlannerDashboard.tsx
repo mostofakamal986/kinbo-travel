@@ -19,7 +19,7 @@ import {
   PLANNER_CITIES,
 } from '../data/plannerData';
 import { formatCurrency } from '../data/travelData';
-import { generateTripPlan } from '../data/tripGenerator';
+import { requestOrGenerateTrip } from '../lib/tripGenerator';
 import { useAuth } from '../context/AuthContext';
 import {
   ActivityTag,
@@ -321,42 +321,17 @@ export function PlannerDashboard({
     setGenerating(true);
 
     try {
-      const response = await fetch('/api/trip/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-user-id': user.id,
-        },
-        body: JSON.stringify({
-          scope: config.scope,
-          direction: config.direction,
-          fromCityId: config.fromCityId,
-          toCityId: config.toCityId,
-          startDate: config.startDate,
-          durationDays: config.durationDays,
-          travelers: config.travelers,
-          budgetLevel: config.budgetLevel,
-          activities: config.activities,
-        }),
+      const result = await requestOrGenerateTrip(config, {
+        fromCity: selectedFromCity,
+        toCity: selectedToCity,
+        userId: user.id,
       });
 
-      const payload = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
-
-      if (!response.ok) {
-        const message =
-          response.status === 429
-            ? payload.error ||
-              'Too many requests. Please wait a minute and try again.'
-            : payload.error || 'Could not generate trip right now. Please try again.';
-        setWarningMsg(message);
-        onNotify(message);
+      if (!result.ok) {
+        setWarningMsg(result.error);
+        onNotify(result.error);
         return;
       }
-
-      // Smooth generation pacing
-      await new Promise((resolve) => window.setTimeout(resolve, 900));
 
       const deduction = deductCoins(50);
       if (!deduction.ok) {
@@ -366,16 +341,8 @@ export function PlannerDashboard({
         return;
       }
 
-      const generated = generateTripPlan(config, {
-        fromCity: selectedFromCity,
-        toCity: selectedToCity,
-      });
-      onTripGenerated(generated);
+      onTripGenerated(result.trip);
       onNotify(`Trip generated! 50 coins used (${user.coins - 50} left).`);
-    } catch {
-      const msg = 'Unable to reach the server right now. Please try again.';
-      setWarningMsg(msg);
-      onNotify(msg);
     } finally {
       setGenerating(false);
     }
