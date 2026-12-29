@@ -1,0 +1,142 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --color-ivory: #f6f5ec;
+  --color-sage: #dfecdf;
+  --color-sage-deep: #c9dcc9;
+  --color-sand: #ecebe0;
+  --color-ink: #0c1911;
+  --color-ink-muted: #4b5a50;
+  --color-lime-accent: #bdd634;
+  --color-lime-hover: #afc828;
+  --color-butter: #fcf6b1;
+
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+
+  --shadow-soft: 0 18px 44px -18px rgba(12, 25, 17, 0.1), 0 4px 12px -4px rgba(12, 25, 17, 0.04);
+  --shadow-pill: 0 10px 28px -12px rgba(12, 25, 17, 0.12), 0 2px 6px -2px rgba(12, 25, 17, 0.04);
+  --shadow-card: 0 22px 50px -24px rgba(12, 25, 17, 0.14), 0 6px 16px -8px rgba(12, 25, 17, 0.05);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #f6f5ec;
+    color: #0c1911;
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: #f6f5ec;
+    color: #0c1911;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Smooth subtle animations respecting reduced motion */
+@keyframes float-gentle {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes route-dash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes modal-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-float-gentle {
+  animation: float-gentle 7s ease-in-out infinite;
+}
+
+.animate-route-dash {
+  animation: route-dash 2.2s linear infinite;
+}
+
+.animate-modal-rise {
+  animation: modal-rise 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-fade-in {
+  animation: fade-in 0.22s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-float-gentle,
+  .animate-route-dash,
+  .animate-modal-rise,
+  .animate-fade-in {
+    animation: none !important;
+  }
+}
+
+/* Clean custom lime range slider for Coin Calculator */
+input[type='range'].kinbo-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 9999px;
+  outline: none;
+}
+
+input[type='range'].kinbo-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #0c1911;
+  border: 3px solid #bdd634;
+  box-shadow: 0 4px 12px rgba(12, 25, 17, 0.28);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+input[type='range'].kinbo-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+input[type='range'].kinbo-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #0c1911;
+  border: 3px solid #bdd634;
+  box-shadow: 0 4px 12px rgba(12, 25, 17, 0.28);
+  cursor: pointer;
+}

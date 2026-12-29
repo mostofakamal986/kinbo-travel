@@ -1,0 +1,6 @@
+{
+  "name": "Kinbo Travel",
+  "description": "An organic luxury AI trip planner that turns any route and budget into a curated, day-by-day travel itinerary.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
